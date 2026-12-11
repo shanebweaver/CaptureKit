@@ -149,9 +149,15 @@ uint32_t WindowsWaveSinkWriter::GetFormatChunkSize(const WAVEFORMATEX* audioForm
 bool WindowsWaveSinkWriter::WriteBytes(const void* data, uint32_t byteCount, HRESULT* outHr)
 {
     DWORD bytesWritten = 0;
-    if (!WriteFile(m_file, data, byteCount, &bytesWritten, nullptr) || bytesWritten != byteCount)
+    if (!WriteFile(m_file, data, byteCount, &bytesWritten, nullptr))
     {
         if (outHr) *outHr = HRESULT_FROM_WIN32(GetLastError());
+        return false;
+    }
+
+    if (bytesWritten != byteCount)
+    {
+        if (outHr) *outHr = HRESULT_FROM_WIN32(ERROR_WRITE_FAULT);
         return false;
     }
 

@@ -85,6 +85,17 @@ bool AudioRecorderImpl::StartRecording(const AudioRecordingConfig& config, HRESU
         }
     }
 
+    if (m_recordedAudioSampleCallback)
+    {
+        const HRESULT callbackHr = session->SetRecordedAudioSampleCallback(m_recordedAudioSampleCallback);
+        if (FAILED(callbackHr))
+        {
+            StopAudioSessionBestEffort(session.get(), L"AudioRecorderImpl::StartRecording recorded callback rollback");
+            if (outHr) *outHr = callbackHr;
+            return false;
+        }
+    }
+
     HRESULT hr = S_OK;
     if (!session->Start(&hr))
     {
@@ -121,21 +132,21 @@ bool AudioRecorderImpl::ResumeRecording()
     return true;
 }
 
-bool AudioRecorderImpl::StopRecording()
+bool AudioRecorderImpl::StopRecording(HRESULT* outHr)
 {
     std::unique_ptr<WindowsAudioCaptureSession> session;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!m_captureSession)
         {
+            if (outHr) *outHr = E_ILLEGAL_METHOD_CALL;
             return false;
         }
 
         session = std::move(m_captureSession);
     }
 
-    session->Stop();
-    return true;
+    return session->Stop(outHr);
 }
 
 bool AudioRecorderImpl::SetAudioCaptureEnabled(bool enabled)
@@ -196,6 +207,27 @@ HRESULT AudioRecorderImpl::SetAudioSampleCallback(AudioSampleCallback callback) 
         CaptureKit::Native::ReportBoundaryException(
             L"AudioRecorderImpl::SetAudioSampleCallback",
             hr);
+        return hr;
+    }
+}
+
+HRESULT AudioRecorderImpl::SetRecordedAudioSampleCallback(RecordedAudioSampleCallback callback) noexcept
+{
+    try
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_captureSession)
+        {
+            const HRESULT hr = m_captureSession->SetRecordedAudioSampleCallback(callback);
+            if (FAILED(hr)) return hr;
+        }
+        m_recordedAudioSampleCallback = callback;
+        return S_OK;
+    }
+    catch (...)
+    {
+        const HRESULT hr = CaptureKit::Native::HResultFromCurrentException();
+        CaptureKit::Native::ReportBoundaryException(L"AudioRecorderImpl::SetRecordedAudioSampleCallback", hr);
         return hr;
     }
 }

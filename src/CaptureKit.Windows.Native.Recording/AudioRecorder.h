@@ -22,4 +22,5 @@ extern "C"
     __declspec(dllexport) CaptureRecorderResult SetAudioRecordingInputSource(const wchar_t* sourceId);
     __declspec(dllexport) CaptureRecorderResult SetAudioRecordingInputVolume(uint32_t volumePercentage);
     __declspec(dllexport) CaptureRecorderResult RegisterAudioRecordingSampleCallback(AudioSampleCallback callback);
+    __declspec(dllexport) CaptureRecorderResult RegisterRecordedAudioSampleCallback(RecordedAudioSampleCallback callback);
 }

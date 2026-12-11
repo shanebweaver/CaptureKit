@@ -84,7 +84,11 @@ extern "C"
     {
         return GuardRecorderCall(L"StopAudioRecording", CaptureRecorderStatus::InvalidState, [] {
             std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
-            return GetAudioRecorder().StopRecording() ? AudioSuccess() : AudioNoActiveSession();
+            HRESULT hr = S_OK;
+            if (GetAudioRecorder().StopRecording(&hr)) return AudioSuccess();
+            return hr == E_ILLEGAL_METHOD_CALL
+                ? AudioNoActiveSession()
+                : AudioRecorderResult(CaptureRecorderStatus::InvalidState, hr);
         });
     }
 
@@ -117,6 +121,17 @@ extern "C"
         return GuardRecorderCall(L"RegisterAudioRecordingSampleCallback", CaptureRecorderStatus::InvalidState, [callback] {
             std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
             const HRESULT hr = GetAudioRecorder().SetAudioSampleCallback(callback);
+            return SUCCEEDED(hr)
+                ? AudioSuccess()
+                : AudioRecorderResult(CaptureRecorderStatus::InvalidState, hr);
+        });
+    }
+
+    __declspec(dllexport) CaptureRecorderResult RegisterRecordedAudioSampleCallback(RecordedAudioSampleCallback callback)
+    {
+        return GuardRecorderCall(L"RegisterRecordedAudioSampleCallback", CaptureRecorderStatus::InvalidState, [callback] {
+            std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
+            const HRESULT hr = GetAudioRecorder().SetRecordedAudioSampleCallback(callback);
             return SUCCEEDED(hr)
                 ? AudioSuccess()
                 : AudioRecorderResult(CaptureRecorderStatus::InvalidState, hr);

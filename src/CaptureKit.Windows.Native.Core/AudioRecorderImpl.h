@@ -16,15 +16,17 @@ public:
     bool StartRecording(const AudioRecordingConfig& config, HRESULT* outHr = nullptr);
     bool PauseRecording();
     bool ResumeRecording();
-    bool StopRecording();
+    bool StopRecording(HRESULT* outHr = nullptr);
     bool SetAudioCaptureEnabled(bool enabled);
     bool SetAudioInputSource(const wchar_t* sourceId);
     bool SetAudioInputVolume(uint32_t volumePercentage);
     HRESULT SetAudioSampleCallback(AudioSampleCallback callback) noexcept;
+    HRESULT SetRecordedAudioSampleCallback(RecordedAudioSampleCallback callback) noexcept;
 
 private:
     std::mutex m_mutex;
     std::unique_ptr<WindowsAudioCaptureSession> m_captureSession;
     std::unique_ptr<WindowsAudioCaptureSessionFactory> m_factory;
     AudioSampleCallback m_audioSampleCallback = nullptr;
+    RecordedAudioSampleCallback m_recordedAudioSampleCallback = nullptr;
 };
