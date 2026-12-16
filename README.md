@@ -2,7 +2,7 @@
 
 Windows-native screen, video, and audio capture for .NET apps.
 
-CaptureKit 2.0 requires .NET 11. The 1.x packages remain available for .NET 10 consumers.
+CaptureKit 2.x requires .NET 11. The 1.x packages remain available for .NET 10 consumers.
 To build this repository, install the .NET 11 SDK and Visual Studio with the Desktop development with C++ workload, then run `./build.ps1`.
 
 The repo produces two packages:

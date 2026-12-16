@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
-    <CaptureKitVersion>2.0.0</CaptureKitVersion>
+    <CaptureKitVersion>2.1.0-waveform.1</CaptureKitVersion>
     <Version>$(CaptureKitVersion)</Version>
   </PropertyGroup>
 </Project>
