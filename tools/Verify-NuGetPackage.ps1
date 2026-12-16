@@ -23,6 +23,10 @@ try {
     $archive = [System.IO.Compression.ZipFile]::OpenRead($resolvedPackage)
     try {
         $entryNames = @($archive.Entries | ForEach-Object FullName)
+        if ($entryNames -notcontains 'lib/net11.0-windows10.0.26100/CaptureKit.Windows.dll') {
+            throw "'$resolvedPackage' does not contain its .NET 11 Windows assembly."
+        }
+
         if ($entryNames -notcontains 'buildTransitive/CaptureKit.Windows.targets') {
             throw "'$resolvedPackage' does not contain its build-transitive native asset targets."
         }
