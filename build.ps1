@@ -133,7 +133,7 @@ $packageOutput = Join-Path $repoRoot 'artifacts\packages'
 $solutionDirProperty = "/p:SolutionDir=$repoRoot\"
 
 Write-Host "Using MSBuild: $msbuild"
-Write-Host 'Using stable package version from Directory.Version.props.'
+Write-Host 'Using package version from Directory.Version.props.'
 
 $vcpkgBootstrap = Join-Path $repoRoot 'vcpkg\bootstrap-vcpkg.bat'
 $vcpkgExe = Join-Path $repoRoot 'vcpkg\vcpkg.exe'

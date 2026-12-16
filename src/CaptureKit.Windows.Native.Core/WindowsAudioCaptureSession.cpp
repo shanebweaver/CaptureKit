@@ -5,6 +5,61 @@
 #include "RecorderCallbackContext.h"
 #include <strsafe.h>
 #include <cassert>
+#include <ks.h>
+#include <ksmedia.h>
+#include <limits>
+
+namespace
+{
+    size_t FormatByteCount(const WAVEFORMATEX& format)
+    {
+        return sizeof(WAVEFORMATEX) + (format.wFormatTag == WAVE_FORMAT_PCM ? 0 : format.cbSize);
+    }
+
+    RecordedAudioSampleData DescribeFormat(const WAVEFORMATEX& format)
+    {
+        RecordedAudioSampleData data{};
+        data.sampleRate = format.nSamplesPerSec;
+        data.channels = format.nChannels;
+        data.bitsPerSample = format.wBitsPerSample;
+        data.blockAlign = format.nBlockAlign;
+        data.validBitsPerSample = format.wBitsPerSample;
+        if (format.wFormatTag == WAVE_FORMAT_PCM)
+        {
+            data.encoding = AudioSampleEncoding::PcmInteger;
+        }
+        else if (format.wFormatTag == WAVE_FORMAT_IEEE_FLOAT)
+        {
+            data.encoding = AudioSampleEncoding::IeeeFloat;
+        }
+        else if (format.wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
+            format.cbSize >= sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX))
+        {
+            const auto& extended = reinterpret_cast<const WAVEFORMATEXTENSIBLE&>(format);
+            data.validBitsPerSample = extended.Samples.wValidBitsPerSample;
+            if (IsEqualGUID(extended.SubFormat, KSDATAFORMAT_SUBTYPE_PCM))
+            {
+                data.encoding = AudioSampleEncoding::PcmInteger;
+            }
+            else if (IsEqualGUID(extended.SubFormat, KSDATAFORMAT_SUBTYPE_IEEE_FLOAT))
+            {
+                data.encoding = AudioSampleEncoding::IeeeFloat;
+            }
+        }
+
+        // Do not present malformed or unfamiliar layouts as decodable PCM/float.
+        if (data.bitsPerSample == 0 || data.bitsPerSample % 8 != 0 ||
+            static_cast<UINT32>(data.channels) * (data.bitsPerSample / 8) != data.blockAlign ||
+            data.validBitsPerSample == 0 || data.validBitsPerSample > data.bitsPerSample ||
+            (data.encoding == AudioSampleEncoding::IeeeFloat &&
+                ((data.bitsPerSample != 32 && data.bitsPerSample != 64) ||
+                 data.validBitsPerSample != data.bitsPerSample)))
+        {
+            data.encoding = AudioSampleEncoding::Unknown;
+        }
+        return data;
+    }
+}
 
 WindowsAudioCaptureSession::WindowsAudioCaptureSession(
     const AudioRecordingConfig& config,
@@ -66,13 +121,18 @@ bool WindowsAudioCaptureSession::Initialize(HRESULT* outHr)
     }
 
     WAVEFORMATEX* audioFormat = m_audioCaptureSource->GetFormat();
-    m_audioAvailable = audioFormat != nullptr;
+    m_audioAvailable = audioFormat != nullptr && audioFormat->nBlockAlign != 0 &&
+        audioFormat->nSamplesPerSec != 0 && audioFormat->nChannels != 0;
     if (!m_audioAvailable)
     {
         m_stateMachine.TryTransitionTo(CaptureSessionState::Failed);
         if (outHr) *outHr = E_FAIL;
         return false;
     }
+
+    const auto* formatBytes = reinterpret_cast<const uint8_t*>(audioFormat);
+    m_outputFormat.assign(formatBytes, formatBytes + FormatByteCount(*audioFormat));
+    m_recordedFormat = DescribeFormat(*audioFormat);
 
     if (!m_sinkWriter->Initialize(m_config.outputPath.c_str(), audioFormat, &hr))
     {
@@ -122,16 +182,22 @@ bool WindowsAudioCaptureSession::Start(HRESULT* outHr)
     return true;
 }
 
-void WindowsAudioCaptureSession::Stop()
+bool WindowsAudioCaptureSession::Stop(HRESULT* outHr)
 {
     CaptureSessionState state = m_stateMachine.GetState();
     if (m_cleanupCompleted || state == CaptureSessionState::Created || state == CaptureSessionState::Stopped)
     {
-        return;
+        if (outHr) *outHr = m_audioWriteError;
+        return SUCCEEDED(m_audioWriteError);
     }
 
     m_isShuttingDown.store(true, std::memory_order_release);
-    m_audioCallbackHandle.Unregister();
+    {
+        // Drain any in-flight write/callback before releasing its registration.
+        std::lock_guard<std::mutex> lock(m_audioWriteMutex);
+        m_audioCallbackHandle.Unregister();
+        m_recordedCallbackHandle.Unregister();
+    }
 
     if (m_audioCaptureSource)
     {
@@ -140,6 +206,7 @@ void WindowsAudioCaptureSession::Stop()
     }
 
     m_audioCallbackRegistry.Clear();
+    m_recordedCallbackRegistry.Clear();
 
     if (m_mediaClock)
     {
@@ -159,10 +226,13 @@ void WindowsAudioCaptureSession::Stop()
     m_stateMachine.TryTransitionTo(CaptureSessionState::Stopped);
     m_isShuttingDown.store(false, std::memory_order_release);
     m_cleanupCompleted = true;
+    if (outHr) *outHr = m_audioWriteError;
+    return SUCCEEDED(m_audioWriteError);
 }
 
 void WindowsAudioCaptureSession::Pause()
 {
+    std::lock_guard<std::mutex> lock(m_audioWriteMutex);
     if (m_stateMachine.GetState() == CaptureSessionState::Active && m_mediaClock)
     {
         m_mediaClock->Pause();
@@ -172,6 +242,7 @@ void WindowsAudioCaptureSession::Pause()
 
 void WindowsAudioCaptureSession::Resume()
 {
+    std::lock_guard<std::mutex> lock(m_audioWriteMutex);
     if (m_stateMachine.GetState() == CaptureSessionState::Paused && m_mediaClock)
     {
         m_mediaClock->Resume();
@@ -225,6 +296,7 @@ HRESULT WindowsAudioCaptureSession::SetAudioSampleCallback(AudioSampleCallback c
 {
     try
     {
+        std::lock_guard<std::mutex> lock(m_audioWriteMutex);
         if (m_audioCallbackHandle.IsValid())
         {
             m_audioCallbackHandle.Unregister();
@@ -250,6 +322,30 @@ HRESULT WindowsAudioCaptureSession::SetAudioSampleCallback(AudioSampleCallback c
     }
 }
 
+HRESULT WindowsAudioCaptureSession::SetRecordedAudioSampleCallback(RecordedAudioSampleCallback callback) noexcept
+{
+    try
+    {
+        std::lock_guard<std::mutex> lock(m_audioWriteMutex);
+        m_recordedCallbackHandle.Unregister();
+        if (callback)
+        {
+            m_recordedCallbackHandle = m_recordedCallbackRegistry.Register([callback](const RecordedAudioSampleData& data) {
+                CaptureKit::Native::RecorderCallbackScope callbackScope;
+                callback(&data);
+            });
+        }
+        return S_OK;
+    }
+    catch (...)
+    {
+        const HRESULT hr = CaptureKit::Native::HResultFromCurrentException();
+        CaptureKit::Native::ReportBoundaryException(
+            L"WindowsAudioCaptureSession::SetRecordedAudioSampleCallback", hr);
+        return hr;
+    }
+}
+
 void WindowsAudioCaptureSession::SetupAudioCallback()
 {
     if (!m_audioAvailable)
@@ -259,28 +355,62 @@ void WindowsAudioCaptureSession::SetupAudioCallback()
 
     m_audioCaptureSource->SetAudioSampleReadyCallback(
         [this](const AudioSampleReadyEventArgs& args) {
+            std::lock_guard<std::mutex> lock(m_audioWriteMutex);
             if (m_isShuttingDown.load(std::memory_order_acquire) ||
+                FAILED(m_audioWriteError) ||
                 m_stateMachine.GetState() != CaptureSessionState::Active)
             {
                 return;
             }
 
-            if (!args.pFormat || args.pFormat->nBlockAlign == 0 || args.pFormat->nSamplesPerSec == 0)
+            if (!args.pFormat || args.data.empty() || args.data.size() > UINT32_MAX ||
+                args.pFormat->nBlockAlign == 0 || args.data.size() % args.pFormat->nBlockAlign != 0)
             {
                 return;
             }
 
-            HRESULT hr = m_sinkWriter->WriteAudioSample(args.data, args.timestamp);
-            if (FAILED(hr))
+            // The WAV header describes one fixed format. Never append a switched
+            // device's incompatible bytes under the old format/timeline.
+            if (FormatByteCount(*args.pFormat) != m_outputFormat.size() ||
+                memcmp(args.pFormat, m_outputFormat.data(), m_outputFormat.size()) != 0)
             {
+                m_audioWriteError = E_INVALIDARG;
                 m_audioCaptureSource->SetEnabled(false);
+                return;
+            }
+
+            const auto numFrames = static_cast<UINT32>(args.data.size() / m_recordedFormat.blockAlign);
+            if (m_recordedFrames > (std::numeric_limits<LONGLONG>::max)() - numFrames)
+            {
+                m_audioWriteError = HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+                return;
+            }
+
+            HRESULT hr = m_sinkWriter->WriteAudioSample(args.data, args.timestamp);
+            if (hr != S_OK)
+            {
+                // A failed writer can have partially written a buffer. Do not resume
+                // counting or publish a timeline that claims those bytes succeeded.
+                m_audioWriteError = FAILED(hr) ? hr : E_FAIL;
+                m_audioCaptureSource->SetEnabled(false);
+                return;
+            }
+
+            RecordedAudioSampleData recordedData = m_recordedFormat;
+            recordedData.pData = args.data.data();
+            recordedData.firstFrame = m_recordedFrames;
+            recordedData.numFrames = numFrames;
+            m_recordedFrames += numFrames;
+            if (m_recordedCallbackRegistry.HasCallbacks())
+            {
+                m_recordedCallbackRegistry.Invoke(recordedData);
             }
 
             if (m_audioCallbackRegistry.HasCallbacks())
             {
                 AudioSampleData sampleData{};
                 sampleData.pData = args.data.data();
-                sampleData.numFrames = static_cast<UINT32>(args.data.size()) / args.pFormat->nBlockAlign;
+                sampleData.numFrames = numFrames;
                 sampleData.timestamp = args.timestamp;
                 sampleData.sampleRate = args.pFormat->nSamplesPerSec;
                 sampleData.channels = args.pFormat->nChannels;

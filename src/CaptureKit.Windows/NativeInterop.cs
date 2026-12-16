@@ -62,6 +62,9 @@ internal static partial class NativeInterop
     [DllImport(RecordingNativeLibraryName)]
     internal static extern CaptureRecorderResult RegisterAudioRecordingSampleCallback(AudioSampleCallback? callback);
 
+    [DllImport(RecordingNativeLibraryName)]
+    internal static extern CaptureRecorderResult RegisterRecordedAudioSampleCallback(RecordedAudioSampleCallback? callback);
+
     [DllImport(ScreenshotNativeLibraryName)]
     internal static extern nint CaptureMonitorScreenshot(nint monitorHandle);
 

@@ -83,6 +83,11 @@ foreach ($platform in $Platforms) {
     }
 
     $recorderExports = Invoke-DumpBin -Option '/EXPORTS' -Path $recorderDll
+    foreach ($export in @('RegisterAudioRecordingSampleCallback', 'RegisterRecordedAudioSampleCallback')) {
+        if ($recorderExports -notmatch "(?m)\b$([Regex]::Escape($export))\b") {
+            throw "'$recorderDll' does not export '$export'."
+        }
+    }
     foreach ($export in $requiredScreenshotExports) {
         if ($recorderExports -match "(?m)\b$([Regex]::Escape($export))\b") {
             throw "'$recorderDll' still exports '$export'; screenshot code must remain isolated from recording dependencies."

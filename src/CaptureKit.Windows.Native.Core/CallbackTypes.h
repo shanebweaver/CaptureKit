@@ -31,3 +31,28 @@ struct AudioSampleData
 // Callback function pointer types for managed layer
 using VideoFrameCallback = void(__stdcall*)(const VideoFrameData* pFrameData);
 using AudioSampleCallback = void(__stdcall*)(const AudioSampleData* pSampleData);
+
+// Additive contract: do not change AudioSampleData, which is also used by video recording.
+enum class AudioSampleEncoding : UINT32
+{
+    Unknown = 0,
+    PcmInteger = 1,
+    IeeeFloat = 2,
+};
+
+// Borrowed interleaved buffer, valid only during the synchronous callback. Delivered
+// after a complete writer acceptance, not a guarantee of successful finalization.
+struct RecordedAudioSampleData
+{
+    const BYTE* pData;
+    LONGLONG firstFrame;
+    UINT32 numFrames;
+    UINT32 sampleRate;
+    UINT16 channels;
+    UINT16 bitsPerSample;
+    UINT16 validBitsPerSample;
+    UINT16 blockAlign;
+    AudioSampleEncoding encoding;
+};
+
+using RecordedAudioSampleCallback = void(__stdcall*)(const RecordedAudioSampleData* pSampleData);

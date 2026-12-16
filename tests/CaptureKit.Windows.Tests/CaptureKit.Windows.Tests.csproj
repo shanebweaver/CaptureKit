@@ -18,6 +18,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Content Include="..\..\artifacts\native\$(Configuration)\x64\CaptureKit.Windows.Native.Recording.dll"
+             Link="CaptureKit.Windows.Native.Recording.dll"
+             CopyToOutputDirectory="PreserveNewest"
+             Condition="Exists('..\..\artifacts\native\$(Configuration)\x64\CaptureKit.Windows.Native.Recording.dll')" />
     <Content Include="..\..\artifacts\native\$(Configuration)\x64\CaptureKit.Windows.Native.Screenshot.dll"
              Link="CaptureKit.Windows.Native.Screenshot.dll"
              CopyToOutputDirectory="PreserveNewest"
