@@ -7,7 +7,7 @@
     <PackageId>CaptureKit.Windows</PackageId>
     <Description>Windows-native image, video, and audio capture SDK for .NET apps.</Description>
     <Authors>Shane Weaver</Authors>
-    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/shanebweaver/CaptureKit.git</RepositoryUrl>
     <PackageTags>windows;capture;screenshot;screen-recording;audio;video</PackageTags>
