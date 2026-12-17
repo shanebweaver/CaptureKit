@@ -6,7 +6,7 @@
 #include "CaptureSessionState.h"
 #include "IAudioCaptureSource.h"
 #include "IMediaClock.h"
-#include "IWavSinkWriter.h"
+#include "IAudioSinkWriter.h"
 #include <atomic>
 #include <memory>
 #include <mutex>
@@ -19,7 +19,7 @@ public:
         const AudioRecordingConfig& config,
         std::unique_ptr<IMediaClock> mediaClock,
         std::unique_ptr<IAudioCaptureSource> audioCaptureSource,
-        std::unique_ptr<IWavSinkWriter> sinkWriter);
+        std::unique_ptr<IAudioSinkWriter> sinkWriter);
     ~WindowsAudioCaptureSession();
 
     WindowsAudioCaptureSession(const WindowsAudioCaptureSession&) = delete;
@@ -28,6 +28,7 @@ public:
     bool Initialize(HRESULT* outHr = nullptr);
     bool Start(HRESULT* outHr = nullptr);
     bool Stop(HRESULT* outHr = nullptr);
+    void Cancel();
     void Pause();
     void Resume();
     void ToggleAudioCapture(bool enabled);
@@ -37,12 +38,13 @@ public:
     HRESULT SetRecordedAudioSampleCallback(RecordedAudioSampleCallback callback) noexcept;
 
 private:
+    bool Complete(bool discard, HRESULT* outHr);
     void SetupAudioCallback();
 
     AudioRecordingConfig m_config;
     std::unique_ptr<IMediaClock> m_mediaClock;
     std::unique_ptr<IAudioCaptureSource> m_audioCaptureSource;
-    std::unique_ptr<IWavSinkWriter> m_sinkWriter;
+    std::unique_ptr<IAudioSinkWriter> m_sinkWriter;
     CaptureSessionStateMachine m_stateMachine;
     CaptureInterop::CallbackRegistry<AudioSampleData> m_audioCallbackRegistry;
     CaptureInterop::CallbackHandle m_audioCallbackHandle;

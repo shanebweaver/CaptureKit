@@ -2,9 +2,16 @@
 #include <cstdint>
 #include <string>
 
+enum class AudioRecordingFormat : uint32_t
+{
+    Wav = 0,
+    Mp3 = 1
+};
+
 struct AudioRecordingConfig
 {
     std::wstring outputPath;
+    AudioRecordingFormat format = AudioRecordingFormat::Wav;
     bool audioEnabled;
     std::wstring audioInputSourceId;
     uint32_t audioInputVolumePercentage;
@@ -31,6 +38,7 @@ struct AudioRecordingConfig
 
     bool IsValid() const
     {
-        return !outputPath.empty() && audioInputVolumePercentage <= 100;
+        return !outputPath.empty() && audioInputVolumePercentage <= 100 &&
+            (format == AudioRecordingFormat::Wav || format == AudioRecordingFormat::Mp3);
     }
 };

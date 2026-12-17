@@ -2,12 +2,12 @@
 #include "AudioRecorderImpl.h"
 #include "SimpleMediaClockFactory.h"
 #include "WindowsLocalAudioCaptureSourceFactory.h"
-#include "WindowsWaveSinkWriterFactory.h"
+#include "WindowsAudioSinkWriterFactory.h"
 #include "NativeExceptionBoundary.h"
 
 namespace
 {
-    void StopAudioSessionBestEffort(
+    void CancelAudioSessionBestEffort(
         WindowsAudioCaptureSession* session,
         const wchar_t* boundary) noexcept
     {
@@ -18,7 +18,7 @@ namespace
 
         try
         {
-            session->Stop();
+            session->Cancel();
         }
         catch (...)
         {
@@ -37,21 +37,13 @@ AudioRecorderImpl::AudioRecorderImpl()
     : AudioRecorderImpl(std::make_unique<WindowsAudioCaptureSessionFactory>(
         std::make_unique<SimpleMediaClockFactory>(),
         std::make_unique<WindowsLocalAudioCaptureSourceFactory>(),
-        std::make_unique<WindowsWaveSinkWriterFactory>()))
+        std::make_unique<WindowsAudioSinkWriterFactory>()))
 {
 }
 
 AudioRecorderImpl::~AudioRecorderImpl()
 {
-    try
-    {
-        StopRecording();
-    }
-    catch (...)
-    {
-        const HRESULT hr = CaptureKit::Native::HResultFromCurrentException();
-        CaptureKit::Native::ReportBoundaryException(L"AudioRecorderImpl::~AudioRecorderImpl", hr);
-    }
+    CancelAudioSessionBestEffort(m_captureSession.get(), L"AudioRecorderImpl::~AudioRecorderImpl");
 }
 
 bool AudioRecorderImpl::StartRecording(const AudioRecordingConfig& config, HRESULT* outHr)
@@ -77,7 +69,7 @@ bool AudioRecorderImpl::StartRecording(const AudioRecordingConfig& config, HRESU
         const HRESULT callbackHr = session->SetAudioSampleCallback(m_audioSampleCallback);
         if (FAILED(callbackHr))
         {
-            StopAudioSessionBestEffort(
+            CancelAudioSessionBestEffort(
                 session.get(),
                 L"AudioRecorderImpl::StartRecording callback rollback");
             if (outHr) *outHr = callbackHr;
@@ -90,7 +82,7 @@ bool AudioRecorderImpl::StartRecording(const AudioRecordingConfig& config, HRESU
         const HRESULT callbackHr = session->SetRecordedAudioSampleCallback(m_recordedAudioSampleCallback);
         if (FAILED(callbackHr))
         {
-            StopAudioSessionBestEffort(session.get(), L"AudioRecorderImpl::StartRecording recorded callback rollback");
+            CancelAudioSessionBestEffort(session.get(), L"AudioRecorderImpl::StartRecording recorded callback rollback");
             if (outHr) *outHr = callbackHr;
             return false;
         }
@@ -132,21 +124,29 @@ bool AudioRecorderImpl::ResumeRecording()
     return true;
 }
 
+std::unique_ptr<WindowsAudioCaptureSession> AudioRecorderImpl::TakeSession()
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return std::move(m_captureSession);
+}
+
 bool AudioRecorderImpl::StopRecording(HRESULT* outHr)
 {
-    std::unique_ptr<WindowsAudioCaptureSession> session;
+    auto session = TakeSession();
+    if (!session)
     {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        if (!m_captureSession)
-        {
-            if (outHr) *outHr = E_ILLEGAL_METHOD_CALL;
-            return false;
-        }
-
-        session = std::move(m_captureSession);
+        if (outHr) *outHr = E_ILLEGAL_METHOD_CALL;
+        return false;
     }
-
     return session->Stop(outHr);
+}
+
+bool AudioRecorderImpl::CancelRecording()
+{
+    auto session = TakeSession();
+    if (!session) return false;
+    session->Cancel();
+    return true;
 }
 
 bool AudioRecorderImpl::SetAudioCaptureEnabled(bool enabled)

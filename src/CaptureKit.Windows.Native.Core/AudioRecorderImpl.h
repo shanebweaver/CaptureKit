@@ -17,6 +17,7 @@ public:
     bool PauseRecording();
     bool ResumeRecording();
     bool StopRecording(HRESULT* outHr = nullptr);
+    bool CancelRecording();
     bool SetAudioCaptureEnabled(bool enabled);
     bool SetAudioInputSource(const wchar_t* sourceId);
     bool SetAudioInputVolume(uint32_t volumePercentage);
@@ -24,6 +25,8 @@ public:
     HRESULT SetRecordedAudioSampleCallback(RecordedAudioSampleCallback callback) noexcept;
 
 private:
+    std::unique_ptr<WindowsAudioCaptureSession> TakeSession();
+
     std::mutex m_mutex;
     std::unique_ptr<WindowsAudioCaptureSession> m_captureSession;
     std::unique_ptr<WindowsAudioCaptureSessionFactory> m_factory;

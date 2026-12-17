@@ -108,6 +108,7 @@
     <ClCompile Include="MP4SinkWriterTests.cpp" />
     <ClCompile Include="RecorderCallbackContextTests.cpp" />
     <ClCompile Include="RecordedAudioSampleTests.cpp" />
+    <ClCompile Include="Mp3SinkWriterTests.cpp" />
     <ClCompile Include="pch.cpp">
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Create</PrecompiledHeader>
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Debug|ARM64'">Create</PrecompiledHeader>
@@ -126,6 +127,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
+    <ClInclude Include="TemporaryMp3.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\CaptureKit.Windows.Native.Core\CaptureKit.Windows.Native.Core.vcxproj">

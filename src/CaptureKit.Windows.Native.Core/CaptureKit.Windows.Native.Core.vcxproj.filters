@@ -246,16 +246,22 @@
     <ClInclude Include="WindowsAudioCaptureSessionFactory.h">
       <Filter>Header Files\AudioCapture</Filter>
     </ClInclude>
-    <ClInclude Include="IWavSinkWriter.h">
+    <ClInclude Include="IAudioSinkWriter.h">
       <Filter>Header Files\SinkWriter</Filter>
     </ClInclude>
-    <ClInclude Include="IWavSinkWriterFactory.h">
+    <ClInclude Include="IAudioSinkWriterFactory.h">
       <Filter>Header Files\SinkWriter</Filter>
     </ClInclude>
     <ClInclude Include="WindowsWaveSinkWriter.h">
       <Filter>Header Files\SinkWriter</Filter>
     </ClInclude>
-    <ClInclude Include="WindowsWaveSinkWriterFactory.h">
+    <ClInclude Include="WindowsMp3SinkWriter.h">
+      <Filter>Header Files\SinkWriter</Filter>
+    </ClInclude>
+    <ClInclude Include="Mp3Encoder.h">
+      <Filter>Header Files\SinkWriter</Filter>
+    </ClInclude>
+    <ClInclude Include="WindowsAudioSinkWriterFactory.h">
       <Filter>Header Files\SinkWriter</Filter>
     </ClInclude>
     <ClInclude Include="CompositeAudioCaptureSource.h">
@@ -350,7 +356,13 @@
     <ClCompile Include="WindowsWaveSinkWriter.cpp">
       <Filter>Source Files\SinkWriter</Filter>
     </ClCompile>
-    <ClCompile Include="WindowsWaveSinkWriterFactory.cpp">
+    <ClCompile Include="WindowsMp3SinkWriter.cpp">
+      <Filter>Source Files\SinkWriter</Filter>
+    </ClCompile>
+    <ClCompile Include="Mp3Encoder.cpp">
+      <Filter>Source Files\SinkWriter</Filter>
+    </ClCompile>
+    <ClCompile Include="WindowsAudioSinkWriterFactory.cpp">
       <Filter>Source Files\SinkWriter</Filter>
     </ClCompile>
     <ClCompile Include="CompositeAudioCaptureSource.cpp">

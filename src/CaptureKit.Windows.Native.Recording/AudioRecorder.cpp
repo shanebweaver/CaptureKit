@@ -3,6 +3,16 @@
 #include "RecorderExceptionGuard.h"
 #include <Windows.h>
 #include <mutex>
+#include <cstddef>
+#include <filesystem>
+
+static_assert(sizeof(AudioRecordingOptions) == 32);
+static_assert(offsetof(AudioRecordingOptions, captureAudio) == 8);
+static_assert(offsetof(AudioRecordingOptions, audioInputSourceId) == 16);
+static_assert(offsetof(AudioRecordingOptions, audioInputVolumePercentage) == 24);
+static_assert(sizeof(AudioRecordingOptionsV2) == 40);
+static_assert(offsetof(AudioRecordingOptionsV2, format) == 4);
+static_assert(offsetof(AudioRecordingOptionsV2, common) == 8);
 
 namespace
 {
@@ -30,38 +40,60 @@ static CaptureRecorderResult AudioNoActiveSession()
     return AudioRecorderResult(CaptureRecorderStatus::NoActiveSession, E_ILLEGAL_METHOD_CALL);
 }
 
+static CaptureRecorderResult StartAudio(const AudioRecordingOptions* options, AudioRecordingFormat format)
+{
+    if (!options || !options->outputPath || !*options->outputPath ||
+        options->audioInputVolumePercentage > 100)
+    {
+        return AudioRecorderResult(CaptureRecorderStatus::InvalidArgument, E_INVALIDARG);
+    }
+
+    AudioRecordingConfig config(
+        options->outputPath,
+        options->captureAudio != 0,
+        options->audioInputSourceId ? options->audioInputSourceId : L"",
+        options->audioInputVolumePercentage);
+    config.format = format;
+
+    std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
+    HRESULT hr = S_OK;
+    if (!GetAudioRecorder().StartRecording(config, &hr))
+    {
+        return AudioRecorderResult(
+            hr == E_INVALIDARG ? CaptureRecorderStatus::InvalidArgument : CaptureRecorderStatus::StartFailed,
+            hr);
+    }
+    return AudioSuccess();
+}
+
 extern "C"
 {
     __declspec(dllexport) CaptureRecorderResult StartAudioRecording(const AudioRecordingOptions* options)
     {
-        return GuardRecorderCall(
-            L"StartAudioRecording",
-            CaptureRecorderStatus::StartFailed,
-            [&]() -> CaptureRecorderResult {
-                std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
-                if (!options || !options->outputPath)
-                {
-                    return AudioRecorderResult(CaptureRecorderStatus::InvalidArgument, E_INVALIDARG);
-                }
+        // The original ABI always writes WAV, including legacy temporary file names.
+        return GuardRecorderCall(L"StartAudioRecording", CaptureRecorderStatus::StartFailed, [&] {
+            return StartAudio(options, AudioRecordingFormat::Wav);
+        });
+    }
 
-                AudioRecordingConfig config(
-                    options->outputPath,
-                    options->captureAudio != 0,
-                    options->audioInputSourceId ? options->audioInputSourceId : L"",
-                    options->audioInputVolumePercentage);
+    __declspec(dllexport) CaptureRecorderResult StartAudioRecordingV2(const AudioRecordingOptionsV2* options)
+    {
+        return GuardRecorderCall(L"StartAudioRecordingV2", CaptureRecorderStatus::StartFailed, [&] {
+            if (!options || options->size != sizeof(AudioRecordingOptionsV2) ||
+                !options->common.outputPath || options->common.captureAudio > 1)
+            {
+                return AudioRecorderResult(CaptureRecorderStatus::InvalidArgument, E_INVALIDARG);
+            }
 
-                HRESULT hr = S_OK;
-                if (!GetAudioRecorder().StartRecording(config, &hr))
-                {
-                    return AudioRecorderResult(
-                        hr == E_INVALIDARG
-                            ? CaptureRecorderStatus::InvalidArgument
-                            : CaptureRecorderStatus::StartFailed,
-                        hr);
-                }
-
-                return AudioSuccess();
-            });
+            const auto format = static_cast<AudioRecordingFormat>(options->format);
+            const auto extension = std::filesystem::path(options->common.outputPath).extension();
+            if (!((format == AudioRecordingFormat::Wav && _wcsicmp(extension.c_str(), L".wav") == 0) ||
+                  (format == AudioRecordingFormat::Mp3 && _wcsicmp(extension.c_str(), L".mp3") == 0)))
+            {
+                return AudioRecorderResult(CaptureRecorderStatus::InvalidArgument, E_INVALIDARG);
+            }
+            return StartAudio(&options->common, format);
+        });
     }
 
     __declspec(dllexport) CaptureRecorderResult PauseAudioRecording()
@@ -89,6 +121,14 @@ extern "C"
             return hr == E_ILLEGAL_METHOD_CALL
                 ? AudioNoActiveSession()
                 : AudioRecorderResult(CaptureRecorderStatus::InvalidState, hr);
+        });
+    }
+
+    __declspec(dllexport) CaptureRecorderResult CancelAudioRecording()
+    {
+        return GuardRecorderCall(L"CancelAudioRecording", CaptureRecorderStatus::InvalidState, [] {
+            std::lock_guard<std::mutex> lock(g_audioRecorderMutex);
+            return GetAudioRecorder().CancelRecording() ? AudioSuccess() : AudioNoActiveSession();
         });
     }
 

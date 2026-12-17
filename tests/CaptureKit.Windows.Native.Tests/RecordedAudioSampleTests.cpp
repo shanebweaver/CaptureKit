@@ -1,13 +1,15 @@
 #include "pch.h"
 #include "CppUnitTest.h"
 #include "WindowsAudioCaptureSession.h"
-#include "WindowsWaveSinkWriter.h"
+#include "WindowsAudioSinkWriterFactory.h"
+#include "TemporaryMp3.h"
 #include "SimpleMediaClock.h"
 #include <ks.h>
 #include <ksmedia.h>
 #include <cstddef>
 #include <fstream>
 #include <future>
+#include <new>
 #include <chrono>
 #include <vector>
 
@@ -55,14 +57,17 @@ namespace CaptureInteropTests
             }
         };
 
-        class Sink final : public IWavSinkWriter
+        class Sink final : public IAudioSinkWriter
         {
         public:
             HRESULT result = S_OK;
             int writes = 0;
-            bool finalized = false;
+            int finalizeCalls = 0;
+            HRESULT finalizeResult = S_OK;
+            bool throwOnWrite = false;
+            bool throwOnFinalize = false;
             std::vector<uint8_t> accepted;
-            std::unique_ptr<IWavSinkWriter> output;
+            std::unique_ptr<IAudioSinkWriter> output;
             bool Initialize(const wchar_t* path, WAVEFORMATEX* format, long* hr) override
             {
                 if (output) return output->Initialize(path, format, hr);
@@ -72,11 +77,21 @@ namespace CaptureInteropTests
             long WriteAudioSample(std::span<const uint8_t> data, int64_t timestamp) override
             {
                 ++writes;
+                if (throwOnWrite) throw std::bad_alloc();
                 if (output) result = output->WriteAudioSample(data, timestamp);
                 if (result == S_OK) accepted.insert(accepted.end(), data.begin(), data.end());
                 return result;
             }
-            void Finalize() override { if (output) output->Finalize(); finalized = true; }
+            long Finalize() override
+            {
+                ++finalizeCalls;
+                if (throwOnFinalize) throw std::bad_alloc();
+                return output ? output->Finalize() : finalizeResult;
+            }
+            long Discard() override
+            {
+                return output ? output->Discard() : Finalize();
+            }
         };
 
         struct Fixture
@@ -89,7 +104,8 @@ namespace CaptureInteropTests
             std::vector<uint8_t> observedBytes;
             int legacyCalls = 0;
 
-            explicit Fixture(WAVEFORMATEXTENSIBLE format = Format(), const wchar_t* path = nullptr)
+            explicit Fixture(WAVEFORMATEXTENSIBLE format = Format(), const wchar_t* path = nullptr,
+                AudioRecordingFormat recordingFormat = AudioRecordingFormat::Wav)
             {
                 current = this;
                 auto audio = std::make_unique<Source>();
@@ -97,15 +113,17 @@ namespace CaptureInteropTests
                 source->format = format;
                 auto writer = std::make_unique<Sink>();
                 sink = writer.get();
-                if (path) sink->output = std::make_unique<WindowsWaveSinkWriter>();
+                AudioRecordingConfig config(path ? path : L"unused.wav", true, L"", 100);
+                config.format = recordingFormat;
+                if (path) sink->output = WindowsAudioSinkWriterFactory().CreateSinkWriter(config.format);
                 session = std::make_unique<WindowsAudioCaptureSession>(
-                    AudioRecordingConfig(path ? path : L"unused.wav", true, L"", 100),
+                    config,
                     std::make_unique<SimpleMediaClock>(), std::move(audio), std::move(writer));
                 Assert::IsTrue(session->Initialize());
                 Assert::IsTrue(SUCCEEDED(session->SetRecordedAudioSampleCallback(Record)));
                 session->SetAudioSampleCallback([](const AudioSampleData*) { ++current->legacyCalls; });
             }
-            ~Fixture() { session->Stop(); current = nullptr; }
+            ~Fixture() { if (session) session->Stop(); current = nullptr; }
             static void __stdcall Record(const RecordedAudioSampleData* data)
             {
                 // The callback must see bytes that have already been accepted.
@@ -167,7 +185,7 @@ namespace CaptureInteropTests
             Assert::AreEqual(480LL, fixture.received[1].firstFrame);
             Assert::AreEqual(UINT32(240), fixture.received[1].numFrames);
             Assert::AreEqual(2, fixture.sink->writes);
-            Assert::IsTrue(fixture.sink->finalized);
+            Assert::AreEqual(1, fixture.sink->finalizeCalls);
         }
 
         TEST_METHOD(LateRegistrationStillUsesRecordingOrigin)
@@ -208,8 +226,63 @@ namespace CaptureInteropTests
                 HRESULT hr = S_OK;
                 Assert::IsFalse(fixture.session->Stop(&hr));
                 Assert::IsTrue(FAILED(hr));
-                Assert::IsTrue(fixture.sink->finalized);
+                Assert::AreEqual(1, fixture.sink->finalizeCalls);
             }
+        }
+
+        TEST_METHOD(StopReportsFinalizationFailureAndDoesNotFinalizeTwice)
+        {
+            for (HRESULT result : { HRESULT_FROM_WIN32(ERROR_DISK_FULL), S_FALSE })
+            {
+                Fixture fixture;
+                Assert::IsTrue(fixture.session->Start());
+                fixture.EmitFrames(480);
+                fixture.sink->finalizeResult = result;
+                const HRESULT expected = FAILED(result) ? result : E_FAIL;
+
+                for (int attempt = 0; attempt < 2; ++attempt)
+                {
+                    HRESULT hr = S_OK;
+                    Assert::IsFalse(fixture.session->Stop(&hr));
+                    Assert::AreEqual(expected, hr);
+                }
+                Assert::IsFalse(fixture.source->IsRunning());
+                Assert::AreEqual(1, fixture.sink->finalizeCalls);
+            }
+        }
+
+        TEST_METHOD(WriterExceptionsBecomeStopFailuresAndStillReleaseTheSession)
+        {
+            for (bool duringWrite : { true, false })
+            {
+                Fixture fixture;
+                Assert::IsTrue(fixture.session->Start());
+                fixture.sink->throwOnWrite = duringWrite;
+                fixture.sink->throwOnFinalize = !duringWrite;
+                fixture.EmitFrames(240);
+
+                HRESULT hr = S_OK;
+                Assert::IsFalse(fixture.session->Stop(&hr));
+                Assert::AreEqual(E_OUTOFMEMORY, hr);
+                Assert::AreEqual(1, fixture.sink->finalizeCalls);
+                Assert::AreEqual(duringWrite ? size_t(0) : size_t(1), fixture.received.size());
+                Assert::IsFalse(fixture.source->IsRunning());
+            }
+        }
+
+        TEST_METHOD(WriteFailureTakesPrecedenceOverFinalizationFailure)
+        {
+            Fixture fixture;
+            Assert::IsTrue(fixture.session->Start());
+            fixture.sink->result = E_ACCESSDENIED;
+            fixture.EmitFrames(240);
+            fixture.sink->finalizeResult = E_FAIL;
+
+            HRESULT hr = S_OK;
+            Assert::IsFalse(fixture.session->Stop(&hr));
+            Assert::AreEqual(E_ACCESSDENIED, hr);
+            Assert::AreEqual(1, fixture.sink->finalizeCalls);
+            Assert::IsTrue(fixture.received.empty());
         }
 
         TEST_METHOD(EmptyAndPartialFramesAreNotWrittenOrCounted)
@@ -322,6 +395,71 @@ namespace CaptureInteropTests
                 const std::vector<uint8_t> saved(bytes.begin() + dataSizeOffset + 4, bytes.end());
                 Assert::IsTrue(saved == fixture.observedBytes);
             }
+        }
+
+        TEST_METHOD(Mp3RecordingKeepsOriginalFloatBytesAndFramePositionsAcrossPause)
+        {
+            TemporaryMp3 file;
+            Fixture fixture(Format(WAVE_FORMAT_IEEE_FLOAT, 32), file.path.c_str(), AudioRecordingFormat::Mp3);
+            Assert::IsTrue(fixture.session->Start());
+            const std::vector<float> samples(2 * 480, 0.25f);
+            const auto bytes = reinterpret_cast<const uint8_t*>(samples.data());
+            const std::vector<uint8_t> packet(bytes, bytes + samples.size() * sizeof(float));
+            fixture.source->Emit(packet, 100);
+            fixture.session->Pause();
+            fixture.EmitFrames(48000, 200);
+            fixture.session->Resume();
+            fixture.source->Emit(packet, 99000000);
+            fixture.session->Pause();
+            Assert::IsFalse(std::filesystem::exists(file.path));
+            Assert::IsTrue(std::async(std::launch::async, [&] { return fixture.session->Stop(); }).get());
+            Assert::IsTrue(std::filesystem::file_size(file.path) > 0);
+            Assert::AreEqual(size_t(2), fixture.received.size());
+            Assert::AreEqual(2, fixture.legacyCalls);
+            Assert::AreEqual(480LL, fixture.received.back().firstFrame);
+            Assert::IsTrue(fixture.received.front().encoding == AudioSampleEncoding::IeeeFloat);
+            auto expected = packet;
+            expected.insert(expected.end(), packet.begin(), packet.end());
+            Assert::IsTrue(expected == fixture.observedBytes);
+        }
+
+        TEST_METHOD(Mp3CancelAndSessionDisposalNeverPublish)
+        {
+            for (bool cancel : { true, false })
+            {
+                TemporaryMp3 file;
+                Fixture fixture(Format(), file.path.c_str(), AudioRecordingFormat::Mp3);
+                Assert::IsTrue(fixture.session->Start());
+                fixture.EmitFrames(48000);
+                if (cancel)
+                {
+                    fixture.session->Cancel();
+                    HRESULT hr = S_OK;
+                    Assert::IsFalse(fixture.session->Stop(&hr));
+                    Assert::AreEqual(HRESULT_FROM_WIN32(ERROR_CANCELLED), hr);
+                }
+                else
+                {
+                    fixture.session.reset();
+                }
+                Assert::IsTrue(std::filesystem::is_empty(file.directory));
+            }
+        }
+
+        TEST_METHOD(Mp3FormatDriftDiscardsAlreadyEncodedFrames)
+        {
+            TemporaryMp3 file;
+            Fixture fixture(Format(), file.path.c_str(), AudioRecordingFormat::Mp3);
+            Assert::IsTrue(fixture.session->Start());
+            fixture.EmitFrames(48000);
+            fixture.source->format.Format.nSamplesPerSec = 32000;
+            fixture.EmitFrames(480);
+            HRESULT hr = S_OK;
+            Assert::IsFalse(fixture.session->Stop(&hr));
+            Assert::AreEqual(E_INVALIDARG, hr);
+            Assert::AreEqual(size_t(1), fixture.received.size());
+            Assert::IsTrue(std::filesystem::is_empty(file.directory),
+                L"Session-level errors must discard pending MP3 data.");
         }
 
         TEST_METHOD(StopAndUnregisterDrainAnInFlightCallback)

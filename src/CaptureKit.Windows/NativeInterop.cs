@@ -42,6 +42,12 @@ internal static partial class NativeInterop
     internal static extern CaptureRecorderResult StartAudioRecording(in NativeAudioCaptureOptions options);
 
     [DllImport(RecordingNativeLibraryName)]
+    internal static extern CaptureRecorderResult StartAudioRecordingV2(in NativeAudioCaptureOptionsV2 options);
+
+    [DllImport(RecordingNativeLibraryName)]
+    internal static extern CaptureRecorderResult CancelAudioRecording();
+
+    [DllImport(RecordingNativeLibraryName)]
     internal static extern CaptureRecorderResult PauseAudioRecording();
 
     [DllImport(RecordingNativeLibraryName)]
@@ -162,6 +168,21 @@ internal readonly struct NativeVideoCaptureOptions
 
     public readonly uint AudioInputVolumePercentage;
     public readonly uint SystemAudioVolumePercentage;
+}
+
+[StructLayout(LayoutKind.Sequential)]
+internal readonly struct NativeAudioCaptureOptionsV2
+{
+    public NativeAudioCaptureOptionsV2(AudioCaptureOptions options)
+    {
+        Size = (uint)Marshal.SizeOf<NativeAudioCaptureOptionsV2>();
+        Format = options.Format;
+        Common = new NativeAudioCaptureOptions(options);
+    }
+
+    public readonly uint Size;
+    public readonly AudioRecordingFormat Format;
+    public readonly NativeAudioCaptureOptions Common;
 }
 
 [StructLayout(LayoutKind.Sequential)]
