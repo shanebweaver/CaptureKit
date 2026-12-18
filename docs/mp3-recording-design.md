@@ -2,6 +2,14 @@
 
 [CaptureKit #4](https://github.com/shanebweaver/CaptureKit/issues/4) supplies the recording dependency of [CaptureTool #354](https://github.com/shanebweaver/CaptureTool/issues/354). Baseline is CaptureKit 2.1.0 at `1e871f3`. This plan covers live recording. CaptureTool owns media import, playback, file conversion and the user preference.
 
+## Releasing the SDK
+
+Both packages use `CaptureKitVersion` in [Directory.Version.props](../Directory.Version.props). Increase this stable three-part version once per release. The application build number is independent.
+
+Pull requests and feature branches only build, test and pack. Each push to `main` runs [the publishing workflow](../.github/workflows/publish.yml). It calls the same CI build and compares the shared version before and after the push. An unchanged or lower version skips publishing.
+
+After a successful build and version increase, the `production` job checks the package IDs, version and source commit in the two manifests. It uses the NuGet trusted publishing policy for `shanebweaver/CaptureKit` and `publish.yml`. It pushes `CaptureKit.Abstractions` first and then `CaptureKit.Windows`. If the second push fails, rerun the failed job from the same run. NuGet skips the already published version. Confirm that both packages are available on NuGet.org before rerunning downstream restores.
+
 ## Native writer checkpoint
 
 The internal factory now selects [WindowsMp3SinkWriter](../src/CaptureKit.Windows.Native.Core/WindowsMp3SinkWriter.cpp) when `AudioRecordingConfig.format` requests MP3. WAV remains the default. The public option and additive exports are described below.
