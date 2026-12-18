@@ -10,7 +10,7 @@
     <PackageId>CaptureKit.Abstractions</PackageId>
     <Description>Public capture service contracts and data types for CaptureKit implementations.</Description>
     <Authors>Shane Weaver</Authors>
-    <PackageLicenseFile>LICENSE.md</PackageLicenseFile>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/shanebweaver/CaptureKit.git</RepositoryUrl>
     <PackageTags>capture;abstractions;screenshot;screen-recording;audio;video</PackageTags>
