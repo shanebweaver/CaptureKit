@@ -1,9 +1,10 @@
-#include "pch.h"
 #include "WindowsScreenshotCapture.h"
 #include "NativeExceptionBoundary.h"
 #include <wincodec.h>
 #include <ShellScalingApi.h>
+#include <wil/com.h>
 #include <algorithm>
+#include <cstring>
 #include <limits>
 
 #pragma comment(lib, "Shcore.lib")
