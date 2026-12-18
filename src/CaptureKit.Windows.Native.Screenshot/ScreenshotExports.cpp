@@ -2,6 +2,7 @@
 #include "ScreenshotHandle.h"
 #include "WindowsScreenshotCapture.h"
 #include "NativeExceptionBoundary.h"
+#include <cstring>
 #include <memory>
 
 // Constants

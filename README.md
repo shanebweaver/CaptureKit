@@ -89,3 +89,7 @@ and recorded events. `Stop()` still cleans up, then reports that failure through
 file finalization; the finalized file remains the authority for playback. This
 event covers audio-only WAV and MP3 recording. Managed and native binaries must
 come from the same package build.
+
+## License
+
+CaptureKit is available under the [MIT License](https://github.com/shanebweaver/CaptureKit/blob/main/LICENSE.md).

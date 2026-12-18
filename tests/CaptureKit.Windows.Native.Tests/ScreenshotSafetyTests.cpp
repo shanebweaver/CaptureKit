@@ -2,8 +2,8 @@
 #include "CppUnitTest.h"
 #include "WindowsScreenshotCapture.h"
 #include "NativeExceptionBoundary.h"
-#include "../../src/CaptureKit.Windows.Native.Recording/ScreenshotExports.h"
-#include "../../src/CaptureKit.Windows.Native.Recording/ScreenshotHandle.h"
+#include "ScreenshotExports.h"
+#include "ScreenshotHandle.h"
 
 #include <array>
 #include <future>

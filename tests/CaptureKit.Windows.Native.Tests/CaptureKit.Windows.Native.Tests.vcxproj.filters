@@ -57,7 +57,10 @@
     <ClCompile Include="ScreenshotSafetyTests.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
-    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Recording\ScreenshotExports.cpp">
+    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Screenshot\ScreenshotExports.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Screenshot\WindowsScreenshotCapture.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="ShutdownRaceConditionTests.cpp">

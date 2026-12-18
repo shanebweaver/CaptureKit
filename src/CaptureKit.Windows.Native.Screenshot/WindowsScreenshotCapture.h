@@ -2,8 +2,6 @@
 #include <span>
 #include "IScreenshotCapture.h"
 #include <Windows.h>
-#include <wil/com.h>
-#include <memory>
 
 /// <summary>
 /// RAII wrapper for HDC (Device Context) handles.

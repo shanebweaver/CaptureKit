@@ -64,7 +64,7 @@
       <PrecompiledHeader>Use</PrecompiledHeader>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <AdditionalIncludeDirectories>$(VCInstallDir)UnitTest\include;$(SolutionDir)src\CaptureKit.Windows.Native.Core;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(VCInstallDir)UnitTest\include;$(SolutionDir)src\CaptureKit.Windows.Native.Core;$(SolutionDir)src\CaptureKit.Windows.Native.Screenshot;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <UseFullPaths>true</UseFullPaths>
       <PrecompiledHeaderFile>pch.h</PrecompiledHeaderFile>
       <LanguageStandard>stdcpp20</LanguageStandard>
@@ -117,7 +117,10 @@
     </ClCompile>
     <ClCompile Include="ResultTests.cpp" />
     <ClCompile Include="ScreenshotSafetyTests.cpp" />
-    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Recording\ScreenshotExports.cpp">
+    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Screenshot\ScreenshotExports.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\..\src\CaptureKit.Windows.Native.Screenshot\WindowsScreenshotCapture.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="ShutdownRaceConditionTests.cpp" />

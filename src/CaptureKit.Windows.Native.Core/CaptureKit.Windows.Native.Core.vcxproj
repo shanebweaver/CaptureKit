@@ -123,7 +123,6 @@
     <ClInclude Include="IAudioSinkWriterFactory.h" />
     <ClInclude Include="ISampleBuilder.h" />
     <ClInclude Include="ISampleBuilderFactory.h" />
-    <ClInclude Include="IScreenshotCapture.h" />
     <ClInclude Include="IStreamConfigurationBuilder.h" />
     <ClInclude Include="IStreamConfigurationBuilderFactory.h" />
     <ClInclude Include="ITextureProcessor.h" />
@@ -156,7 +155,6 @@
     <ClInclude Include="WindowsLocalAudioCaptureSourceFactory.h" />
     <ClInclude Include="WindowsMFMP4SinkWriter.h" />
     <ClInclude Include="WindowsMFMP4SinkWriterFactory.h" />
-    <ClInclude Include="WindowsScreenshotCapture.h" />
     <ClInclude Include="WindowsWaveSinkWriter.h" />
     <ClInclude Include="WindowsMp3SinkWriter.h" />
     <ClInclude Include="Mp3Encoder.h" />
@@ -196,7 +194,6 @@
     <ClCompile Include="WindowsLocalAudioCaptureSourceFactory.cpp" />
     <ClCompile Include="WindowsMFMP4SinkWriter.cpp" />
     <ClCompile Include="WindowsMFMP4SinkWriterFactory.cpp" />
-    <ClCompile Include="WindowsScreenshotCapture.cpp" />
     <ClCompile Include="WindowsWaveSinkWriter.cpp" />
     <ClCompile Include="WindowsMp3SinkWriter.cpp" />
     <ClCompile Include="Mp3Encoder.cpp" />
