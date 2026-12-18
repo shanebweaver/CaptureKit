@@ -56,7 +56,7 @@
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
   <PropertyGroup>
-    <IncludePath>$(SolutionDir)src\CaptureKit.Windows.Native.Recording;$(SolutionDir)src\CaptureKit.Windows.Native.Core;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir)src\CaptureKit.Windows.Native.Core;$(IncludePath)</IncludePath>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
@@ -89,13 +89,14 @@
     </ClCompile>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClInclude Include="..\CaptureKit.Windows.Native.Recording\ScreenshotExports.h" />
-    <ClInclude Include="..\CaptureKit.Windows.Native.Recording\ScreenshotHandle.h" />
-    <ClInclude Include="..\CaptureKit.Windows.Native.Core\WindowsScreenshotCapture.h" />
+    <ClInclude Include="IScreenshotCapture.h" />
+    <ClInclude Include="ScreenshotExports.h" />
+    <ClInclude Include="ScreenshotHandle.h" />
+    <ClInclude Include="WindowsScreenshotCapture.h" />
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="..\CaptureKit.Windows.Native.Recording\ScreenshotExports.cpp" />
-    <ClCompile Include="..\CaptureKit.Windows.Native.Core\WindowsScreenshotCapture.cpp" />
+    <ClCompile Include="ScreenshotExports.cpp" />
+    <ClCompile Include="WindowsScreenshotCapture.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets" Condition="Exists('$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets')" />
