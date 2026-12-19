@@ -119,8 +119,8 @@
     <ClInclude Include="IMediaFoundationLifecycleManagerFactory.h" />
     <ClInclude Include="IMP4SinkWriter.h" />
     <ClInclude Include="IMP4SinkWriterFactory.h" />
-    <ClInclude Include="IWavSinkWriter.h" />
-    <ClInclude Include="IWavSinkWriterFactory.h" />
+    <ClInclude Include="IAudioSinkWriter.h" />
+    <ClInclude Include="IAudioSinkWriterFactory.h" />
     <ClInclude Include="ISampleBuilder.h" />
     <ClInclude Include="ISampleBuilderFactory.h" />
     <ClInclude Include="IStreamConfigurationBuilder.h" />
@@ -156,7 +156,9 @@
     <ClInclude Include="WindowsMFMP4SinkWriter.h" />
     <ClInclude Include="WindowsMFMP4SinkWriterFactory.h" />
     <ClInclude Include="WindowsWaveSinkWriter.h" />
-    <ClInclude Include="WindowsWaveSinkWriterFactory.h" />
+    <ClInclude Include="WindowsMp3SinkWriter.h" />
+    <ClInclude Include="Mp3Encoder.h" />
+    <ClInclude Include="WindowsAudioSinkWriterFactory.h" />
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="AudioCaptureDevice.cpp" />
@@ -193,7 +195,9 @@
     <ClCompile Include="WindowsMFMP4SinkWriter.cpp" />
     <ClCompile Include="WindowsMFMP4SinkWriterFactory.cpp" />
     <ClCompile Include="WindowsWaveSinkWriter.cpp" />
-    <ClCompile Include="WindowsWaveSinkWriterFactory.cpp" />
+    <ClCompile Include="WindowsMp3SinkWriter.cpp" />
+    <ClCompile Include="Mp3Encoder.cpp" />
+    <ClCompile Include="WindowsAudioSinkWriterFactory.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Import Project="$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets" Condition="Exists('$(VcpkgRoot)\scripts\buildsystems\msbuild\vcpkg.targets')" />

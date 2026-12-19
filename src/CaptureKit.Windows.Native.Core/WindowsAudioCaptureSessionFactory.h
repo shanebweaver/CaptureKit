@@ -2,7 +2,7 @@
 #include "AudioRecordingConfig.h"
 #include "IAudioCaptureSourceFactory.h"
 #include "IMediaClockFactory.h"
-#include "IWavSinkWriterFactory.h"
+#include "IAudioSinkWriterFactory.h"
 #include "WindowsAudioCaptureSession.h"
 #include <memory>
 
@@ -12,7 +12,7 @@ public:
     WindowsAudioCaptureSessionFactory(
         std::unique_ptr<IMediaClockFactory> mediaClockFactory,
         std::unique_ptr<IAudioCaptureSourceFactory> audioCaptureSourceFactory,
-        std::unique_ptr<IWavSinkWriterFactory> wavSinkWriterFactory);
+        std::unique_ptr<IAudioSinkWriterFactory> audioSinkWriterFactory);
 
     std::unique_ptr<WindowsAudioCaptureSession> CreateSession(
         const AudioRecordingConfig& config,
@@ -21,5 +21,5 @@ public:
 private:
     std::unique_ptr<IMediaClockFactory> m_mediaClockFactory;
     std::unique_ptr<IAudioCaptureSourceFactory> m_audioCaptureSourceFactory;
-    std::unique_ptr<IWavSinkWriterFactory> m_wavSinkWriterFactory;
+    std::unique_ptr<IAudioSinkWriterFactory> m_audioSinkWriterFactory;
 };

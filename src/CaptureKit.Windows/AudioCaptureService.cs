@@ -13,6 +13,10 @@ public sealed class AudioCaptureService : IAudioCaptureService
 internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
 {
     private static readonly ConcurrentBag<Delegate> FailedCallbackUnregistrationRoots = [];
+    // The native recorder has one pair of process-wide callbacks. Keep the owner
+    // rooted from before registration through the last unregister call.
+    private static AudioCaptureSession? s_callbackOwner;
+
     [ThreadStatic]
     private static int s_nativeCallbackDepth;
 
@@ -53,17 +57,31 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
             throw new InvalidOperationException("Audio capture is already recording.");
         }
 
-        long generation = Interlocked.Increment(ref _nextGeneration);
-        Volatile.Write(ref _activeGeneration, generation);
-        _audioSampleCallback = (ref AudioSampleData data) => OnAudioSampleCaptured(ref data, generation);
-        _recordedAudioSampleCallback = (ref RecordedAudioSampleData data) => OnAudioSampleRecorded(ref data, generation);
+        ValidateOutput(Options);
+        if (Interlocked.CompareExchange(ref s_callbackOwner, this, null) is not null)
+        {
+            throw new InvalidOperationException("Another audio capture session is already active.");
+        }
 
         try
         {
+            long generation = Interlocked.Increment(ref _nextGeneration);
+            Volatile.Write(ref _activeGeneration, generation);
+            _audioSampleCallback = (ref AudioSampleData data) => OnAudioSampleCaptured(ref data, generation);
+            _recordedAudioSampleCallback = (ref RecordedAudioSampleData data) => OnAudioSampleRecorded(ref data, generation);
+
             _nativeApi.RegisterAudioRecordingSampleCallback(_audioSampleCallback).EnsureSuccess();
             _nativeApi.RegisterRecordedAudioSampleCallback(_recordedAudioSampleCallback).EnsureSuccess();
-            var nativeOptions = new NativeAudioCaptureOptions(Options);
-            _nativeApi.StartAudioRecording(in nativeOptions).EnsureSuccess();
+            if (Options.Format == AudioRecordingFormat.Mp3)
+            {
+                var nativeOptions = new NativeAudioCaptureOptionsV2(Options);
+                _nativeApi.StartAudioRecordingV2(in nativeOptions).EnsureSuccess();
+            }
+            else
+            {
+                var nativeOptions = new NativeAudioCaptureOptions(Options);
+                _nativeApi.StartAudioRecording(in nativeOptions).EnsureSuccess();
+            }
             IsRecording = true;
         }
         catch
@@ -73,13 +91,39 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
         }
     }
 
-    public AudioCaptureResult Stop()
+    private static void ValidateOutput(AudioCaptureOptions options)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(options.OutputPath);
+        if (options.OutputPath.Contains('\0'))
+        {
+            throw new ArgumentException("The output path contains a null character.", nameof(options.OutputPath));
+        }
+
+        // Existing WAV callers may use temporary paths with a custom suffix.
+        // Reject a mismatched MP3 suffix before registering global native callbacks.
+        bool mp3Path = string.Equals(Path.GetExtension(options.OutputPath), ".mp3", StringComparison.OrdinalIgnoreCase);
+        if (options.Format is not (AudioRecordingFormat.Wav or AudioRecordingFormat.Mp3))
+        {
+            throw new ArgumentOutOfRangeException(nameof(options.Format), options.Format, "Unknown audio recording format.");
+        }
+        if ((options.Format == AudioRecordingFormat.Mp3) != mp3Path)
+        {
+            throw new ArgumentException("An .mp3 path requires MP3 recording and vice versa.", nameof(options.OutputPath));
+        }
+    }
+
+    private void EnsureRecording()
     {
         ThrowIfDisposed();
         if (!IsRecording)
         {
             throw new InvalidOperationException("Audio capture is not recording.");
         }
+    }
+
+    public AudioCaptureResult Stop()
+    {
+        EnsureRecording();
 
         try
         {
@@ -104,7 +148,7 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
 
         try
         {
-            _ = _nativeApi.StopAudioRecording();
+            _ = _nativeApi.CancelAudioRecording();
         }
         finally
         {
@@ -116,33 +160,33 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
 
     public void Pause()
     {
-        ThrowIfDisposed();
+        EnsureRecording();
         _nativeApi.PauseAudioRecording().EnsureSuccess();
         IsPaused = true;
     }
 
     public void Resume()
     {
-        ThrowIfDisposed();
+        EnsureRecording();
         _nativeApi.ResumeAudioRecording().EnsureSuccess();
         IsPaused = false;
     }
 
     public void SetAudioCaptureEnabled(bool enabled)
     {
-        ThrowIfDisposed();
+        EnsureRecording();
         _nativeApi.SetAudioRecordingEnabled(enabled ? 1u : 0u).EnsureSuccess();
     }
 
     public void SetAudioInputSource(string? sourceId)
     {
-        ThrowIfDisposed();
+        EnsureRecording();
         _nativeApi.SetAudioRecordingInputSource(sourceId).EnsureSuccess();
     }
 
     public void SetAudioInputVolume(int volumePercentage)
     {
-        ThrowIfDisposed();
+        EnsureRecording();
         _nativeApi.SetAudioRecordingInputVolume((uint)Math.Clamp(volumePercentage, 0, 100)).EnsureSuccess();
     }
 
@@ -197,8 +241,15 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
     private void ClearCallback()
     {
         Volatile.Write(ref _activeGeneration, 0);
-        ClearCallback(_nativeApi.RegisterRecordedAudioSampleCallback, ref _recordedAudioSampleCallback);
-        ClearCallback(_nativeApi.RegisterAudioRecordingSampleCallback, ref _audioSampleCallback);
+        try
+        {
+            ClearCallback(_nativeApi.RegisterRecordedAudioSampleCallback, ref _recordedAudioSampleCallback);
+            ClearCallback(_nativeApi.RegisterAudioRecordingSampleCallback, ref _audioSampleCallback);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref s_callbackOwner, null, this);
+        }
     }
 
     private static void ClearCallback<TDelegate>(
@@ -264,6 +315,8 @@ internal sealed class AudioCaptureSession : IRecordedAudioCaptureSession
 internal interface IAudioCaptureNativeApi
 {
     CaptureRecorderResult StartAudioRecording(in NativeAudioCaptureOptions options);
+    CaptureRecorderResult StartAudioRecordingV2(in NativeAudioCaptureOptionsV2 options);
+    CaptureRecorderResult CancelAudioRecording();
     CaptureRecorderResult PauseAudioRecording();
     CaptureRecorderResult ResumeAudioRecording();
     CaptureRecorderResult StopAudioRecording();
@@ -278,6 +331,11 @@ internal sealed class AudioCaptureNativeApi : IAudioCaptureNativeApi
 {
     public CaptureRecorderResult StartAudioRecording(in NativeAudioCaptureOptions options)
         => NativeInterop.StartAudioRecording(in options);
+
+    public CaptureRecorderResult StartAudioRecordingV2(in NativeAudioCaptureOptionsV2 options)
+        => NativeInterop.StartAudioRecordingV2(in options);
+
+    public CaptureRecorderResult CancelAudioRecording() => NativeInterop.CancelAudioRecording();
 
     public CaptureRecorderResult PauseAudioRecording() => NativeInterop.PauseAudioRecording();
     public CaptureRecorderResult ResumeAudioRecording() => NativeInterop.ResumeAudioRecording();

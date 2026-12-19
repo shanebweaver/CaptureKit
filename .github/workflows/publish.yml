@@ -1,0 +1,89 @@
+name: Build and publish CaptureKit
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # Keep CI on every main push. Only the separate publishing job gets an OIDC token.
+  build:
+    uses: ./.github/workflows/ci.yml
+
+  version:
+    if: github.repository == 'shanebweaver/CaptureKit' && !github.event.deleted && !github.event.created
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.compare.outputs.release }}
+    steps:
+      - name: Check the shared version across the entire push
+        id: compare
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          function Get-CaptureKitVersion([string]$commit) {
+            $url = "repos/$env:GITHUB_REPOSITORY/contents/Directory.Version.props?ref=$commit"
+            $source = gh api -H 'Accept: application/vnd.github.raw+json' $url
+            if ($LASTEXITCODE -ne 0) { throw "Failed to read the version at $commit" }
+            $value = ([xml]($source -join "`n")).Project.PropertyGroup.CaptureKitVersion
+            if ($value -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw "Expected a stable major.minor.patch version" }
+            return [version]$value
+          }
+          $previous = Get-CaptureKitVersion $env:BEFORE
+          $current = Get-CaptureKitVersion $env:GITHUB_SHA
+          if ($current -gt $previous) {
+            "release=$current" >> $env:GITHUB_OUTPUT
+          } else {
+            Write-Host "No version increase ($previous to $current). Skipping NuGet publishing."
+          }
+
+  publish:
+    needs: [build, version]
+    if: needs.version.outputs.release != ''
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+    concurrency: capturekit-nuget-${{ needs.version.outputs.release }}
+    env:
+      VERSION: ${{ needs.version.outputs.release }}
+    steps:
+      - name: Download this run's tested packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: CaptureKit.Windows
+          path: packages
+
+      - name: Verify both package identities before requesting credentials
+        shell: pwsh
+        run: |
+          foreach ($id in 'CaptureKit.Abstractions', 'CaptureKit.Windows') {
+            $zip = [IO.Compression.ZipFile]::OpenRead("packages/$id.$env:VERSION.nupkg")
+            try {
+              $reader = [IO.StreamReader]::new($zip.GetEntry("$id.nuspec").Open())
+              try { $meta = ([xml]$reader.ReadToEnd()).package.metadata } finally { $reader.Dispose() }
+              if ($meta.id -cne $id -or $meta.version -cne $env:VERSION -or $meta.repository.commit -ne $env:GITHUB_SHA) {
+                throw "Unexpected identity, version or source commit for $id"
+              }
+            } finally { $zip.Dispose() }
+          }
+
+      - name: Sign in with NuGet trusted publishing
+        id: login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1
+        with:
+          user: shanebweaver
+
+      - name: Publish contracts before the Windows implementation
+        shell: pwsh
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: |
+          foreach ($id in 'CaptureKit.Abstractions', 'CaptureKit.Windows') {
+            dotnet nuget push "packages/$id.$env:VERSION.nupkg" --source https://api.nuget.org/v3/index.json --api-key $env:NUGET_API_KEY --skip-duplicate
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

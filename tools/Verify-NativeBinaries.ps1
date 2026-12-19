@@ -83,7 +83,12 @@ foreach ($platform in $Platforms) {
     }
 
     $recorderExports = Invoke-DumpBin -Option '/EXPORTS' -Path $recorderDll
-    foreach ($export in @('RegisterAudioRecordingSampleCallback', 'RegisterRecordedAudioSampleCallback')) {
+    foreach ($export in @(
+        'StartAudioRecording', 'StartAudioRecordingV2', 'StopAudioRecording', 'CancelAudioRecording',
+        'PauseAudioRecording', 'ResumeAudioRecording', 'SetAudioRecordingEnabled',
+        'SetAudioRecordingInputSource', 'SetAudioRecordingInputVolume',
+        'RegisterAudioRecordingSampleCallback', 'RegisterRecordedAudioSampleCallback'
+    )) {
         if ($recorderExports -notmatch "(?m)\b$([Regex]::Escape($export))\b") {
             throw "'$recorderDll' does not export '$export'."
         }

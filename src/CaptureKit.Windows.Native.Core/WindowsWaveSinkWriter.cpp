@@ -1,6 +1,5 @@
 #include "pch.h"
 #include "WindowsWaveSinkWriter.h"
-#include <algorithm>
 
 namespace
 {
@@ -24,7 +23,12 @@ bool WindowsWaveSinkWriter::Initialize(const wchar_t* outputPath, WAVEFORMATEX* 
         return false;
     }
 
-    FinalizeUnlocked();
+    const HRESULT previous = FinalizeUnlocked();
+    if (FAILED(previous))
+    {
+        if (outHr) *outHr = previous;
+        return false;
+    }
 
     m_file = CreateFileW(
         outputPath,
@@ -95,6 +99,12 @@ long WindowsWaveSinkWriter::WriteAudioSample(std::span<const uint8_t> data, int6
         return E_FAIL;
     }
 
+    // RIFF's outer size must include the format and data chunk headers.
+    if (data.size() > UINT32_MAX - m_riffSizeWithoutData - m_dataBytesWritten)
+    {
+        return HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+    }
+
     HRESULT hr = S_OK;
     if (!WriteBytes(data.data(), static_cast<uint32_t>(data.size()), &hr))
     {
@@ -105,35 +115,39 @@ long WindowsWaveSinkWriter::WriteAudioSample(std::span<const uint8_t> data, int6
     return S_OK;
 }
 
-void WindowsWaveSinkWriter::Finalize()
+long WindowsWaveSinkWriter::Finalize()
 {
     std::lock_guard<std::mutex> lock(m_mutex);
-    FinalizeUnlocked();
+    return FinalizeUnlocked();
 }
 
-void WindowsWaveSinkWriter::FinalizeUnlocked()
+long WindowsWaveSinkWriter::FinalizeUnlocked()
 {
     if (m_file == INVALID_HANDLE_VALUE)
     {
         m_initialized = false;
         m_finalized = true;
-        return;
+        return S_OK;
     }
 
+    HRESULT hr = S_OK;
     if (!m_finalized)
     {
-        uint32_t clampedDataSize = static_cast<uint32_t>(std::min<uint64_t>(m_dataBytesWritten, UINT32_MAX));
-        uint32_t riffSize = m_riffSizeWithoutData + clampedDataSize;
-
-        HRESULT ignored = S_OK;
-        PatchUInt32(RiffSizeOffset, riffSize, &ignored);
-        PatchUInt32(m_dataSizeOffset, clampedDataSize, &ignored);
+        const auto dataSize = static_cast<uint32_t>(m_dataBytesWritten);
+        if (PatchUInt32(RiffSizeOffset, m_riffSizeWithoutData + dataSize, &hr))
+        {
+            PatchUInt32(m_dataSizeOffset, dataSize, &hr);
+        }
     }
 
-    CloseHandle(m_file);
+    if (!CloseHandle(m_file) && SUCCEEDED(hr))
+    {
+        hr = HRESULT_FROM_WIN32(GetLastError());
+    }
     m_file = INVALID_HANDLE_VALUE;
     m_initialized = false;
     m_finalized = true;
+    return hr;
 }
 
 uint32_t WindowsWaveSinkWriter::GetFormatChunkSize(const WAVEFORMATEX* audioFormat)
@@ -174,12 +188,5 @@ bool WindowsWaveSinkWriter::PatchUInt32(uint32_t offset, uint32_t value, HRESULT
         return false;
     }
 
-    if (!WriteBytes(&value, sizeof(value), outHr))
-    {
-        return false;
-    }
-
-    LARGE_INTEGER endPosition{};
-    endPosition.QuadPart = 0;
-    return SetFilePointerEx(m_file, endPosition, nullptr, FILE_END) != FALSE;
+    return WriteBytes(&value, sizeof(value), outHr);
 }

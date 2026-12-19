@@ -11,6 +11,23 @@
 
 namespace
 {
+    // The capture callback and Stop must observe failures through the same HRESULT boundary.
+    template<typename Operation>
+    HRESULT RunWriterOperation(const wchar_t* name, Operation operation) noexcept
+    {
+        try
+        {
+            const HRESULT hr = operation();
+            return hr == S_OK || FAILED(hr) ? hr : E_FAIL;
+        }
+        catch (...)
+        {
+            const HRESULT hr = CaptureKit::Native::HResultFromCurrentException();
+            CaptureKit::Native::ReportBoundaryException(name, hr);
+            return hr;
+        }
+    }
+
     size_t FormatByteCount(const WAVEFORMATEX& format)
     {
         return sizeof(WAVEFORMATEX) + (format.wFormatTag == WAVE_FORMAT_PCM ? 0 : format.cbSize);
@@ -65,7 +82,7 @@ WindowsAudioCaptureSession::WindowsAudioCaptureSession(
     const AudioRecordingConfig& config,
     std::unique_ptr<IMediaClock> mediaClock,
     std::unique_ptr<IAudioCaptureSource> audioCaptureSource,
-    std::unique_ptr<IWavSinkWriter> sinkWriter)
+    std::unique_ptr<IAudioSinkWriter> sinkWriter)
     : m_config(config)
     , m_mediaClock(std::move(mediaClock))
     , m_audioCaptureSource(std::move(audioCaptureSource))
@@ -77,7 +94,7 @@ WindowsAudioCaptureSession::~WindowsAudioCaptureSession()
 {
     try
     {
-        Stop();
+        Cancel();
     }
     catch (...)
     {
@@ -184,6 +201,16 @@ bool WindowsAudioCaptureSession::Start(HRESULT* outHr)
 
 bool WindowsAudioCaptureSession::Stop(HRESULT* outHr)
 {
+    return Complete(false, outHr);
+}
+
+void WindowsAudioCaptureSession::Cancel()
+{
+    Complete(true, nullptr);
+}
+
+bool WindowsAudioCaptureSession::Complete(bool discard, HRESULT* outHr)
+{
     CaptureSessionState state = m_stateMachine.GetState();
     if (m_cleanupCompleted || state == CaptureSessionState::Created || state == CaptureSessionState::Stopped)
     {
@@ -215,7 +242,17 @@ bool WindowsAudioCaptureSession::Stop(HRESULT* outHr)
 
     if (m_sinkWriter)
     {
-        m_sinkWriter->Finalize();
+        // A failure upstream of the writer (e.g. format drift) must not publish
+        // an otherwise valid prefix. Always release resources and keep the first error.
+        const bool publish = !discard && SUCCEEDED(m_audioWriteError) &&
+            (state == CaptureSessionState::Active || state == CaptureSessionState::Paused);
+        const HRESULT hr = publish
+            ? RunWriterOperation(L"IAudioSinkWriter::Finalize", [this] { return m_sinkWriter->Finalize(); })
+            : RunWriterOperation(L"IAudioSinkWriter::Discard", [this] { return m_sinkWriter->Discard(); });
+        if (SUCCEEDED(m_audioWriteError))
+        {
+            m_audioWriteError = hr;
+        }
     }
 
     if (m_mediaClock)
@@ -369,8 +406,7 @@ void WindowsAudioCaptureSession::SetupAudioCallback()
                 return;
             }
 
-            // The WAV header describes one fixed format. Never append a switched
-            // device's incompatible bytes under the old format/timeline.
+            // The writer and the PCM callback timeline share a fixed input format.
             if (FormatByteCount(*args.pFormat) != m_outputFormat.size() ||
                 memcmp(args.pFormat, m_outputFormat.data(), m_outputFormat.size()) != 0)
             {
@@ -386,12 +422,13 @@ void WindowsAudioCaptureSession::SetupAudioCallback()
                 return;
             }
 
-            HRESULT hr = m_sinkWriter->WriteAudioSample(args.data, args.timestamp);
-            if (hr != S_OK)
+            const HRESULT hr = RunWriterOperation(L"IAudioSinkWriter::WriteAudioSample",
+                [this, &args] { return m_sinkWriter->WriteAudioSample(args.data, args.timestamp); });
+            if (FAILED(hr))
             {
                 // A failed writer can have partially written a buffer. Do not resume
                 // counting or publish a timeline that claims those bytes succeeded.
-                m_audioWriteError = FAILED(hr) ? hr : E_FAIL;
+                m_audioWriteError = hr;
                 m_audioCaptureSource->SetEnabled(false);
                 return;
             }

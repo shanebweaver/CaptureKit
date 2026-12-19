@@ -3,9 +3,9 @@ name: CI
 on:
   push:
     branches:
-      - main
       - 'codex/**'
   pull_request:
+  workflow_call:
 
 jobs:
   build-test-pack:
@@ -34,3 +34,4 @@ jobs:
         with:
           name: CaptureKit.Windows
           path: artifacts/packages/*.nupkg
+          if-no-files-found: error

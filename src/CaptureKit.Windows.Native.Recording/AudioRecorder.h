@@ -12,9 +12,19 @@ struct AudioRecordingOptions
     uint32_t audioInputVolumePercentage;
 };
 
+// Keep the V1 layout intact for callers compiled against earlier SDKs.
+struct AudioRecordingOptionsV2
+{
+    uint32_t size;    // sizeof(AudioRecordingOptionsV2)
+    uint32_t format;  // 0 = WAV, 1 = MP3
+    AudioRecordingOptions common;
+};
+
 extern "C"
 {
     __declspec(dllexport) CaptureRecorderResult StartAudioRecording(const AudioRecordingOptions* options);
+    __declspec(dllexport) CaptureRecorderResult StartAudioRecordingV2(const AudioRecordingOptionsV2* options);
+    __declspec(dllexport) CaptureRecorderResult CancelAudioRecording();
     __declspec(dllexport) CaptureRecorderResult PauseAudioRecording();
     __declspec(dllexport) CaptureRecorderResult ResumeAudioRecording();
     __declspec(dllexport) CaptureRecorderResult StopAudioRecording();

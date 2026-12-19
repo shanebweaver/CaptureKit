@@ -6,10 +6,10 @@
 WindowsAudioCaptureSessionFactory::WindowsAudioCaptureSessionFactory(
     std::unique_ptr<IMediaClockFactory> mediaClockFactory,
     std::unique_ptr<IAudioCaptureSourceFactory> audioCaptureSourceFactory,
-    std::unique_ptr<IWavSinkWriterFactory> wavSinkWriterFactory)
+    std::unique_ptr<IAudioSinkWriterFactory> audioSinkWriterFactory)
     : m_mediaClockFactory(std::move(mediaClockFactory))
     , m_audioCaptureSourceFactory(std::move(audioCaptureSourceFactory))
-    , m_wavSinkWriterFactory(std::move(wavSinkWriterFactory))
+    , m_audioSinkWriterFactory(std::move(audioSinkWriterFactory))
 {
 }
 
@@ -40,7 +40,7 @@ std::unique_ptr<WindowsAudioCaptureSession> WindowsAudioCaptureSessionFactory::C
         return nullptr;
     }
 
-    auto sinkWriter = m_wavSinkWriterFactory->CreateSinkWriter();
+    auto sinkWriter = m_audioSinkWriterFactory->CreateSinkWriter(config.format);
     if (!sinkWriter)
     {
         if (outHr) *outHr = E_FAIL;
